@@ -245,9 +245,15 @@ def cli_available() -> bool:
     return cli_path() is not None
 
 
+IN_DOCKER = Path("/.dockerenv").exists()
+
+
 def _cli_error_message(text: str) -> str:
     t = text.lower()
     if "login" in t or "/login" in t or "api key" in t or "authenticat" in t or "oauth" in t:
+        if IN_DOCKER:
+            return ("Docker の中の Claude Code にログインしていません。つけっぱなし PC で PowerShell を開き、"
+                    "「docker exec -it rock-on claude auth login」を実行してログインしてから、「要約し直す」を押してください。")
         return ("PC の Claude Code にログインしていません。つけっぱなし PC でコマンドプロンプトを開き、"
                 "「claude」と入力してログインしてから、「要約し直す」を押してください。")
     if "limit" in t and ("usage" in t or "reached" in t or "rate" in t):

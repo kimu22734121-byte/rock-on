@@ -1,0 +1,19 @@
+# 録音まとめサーバー（rock-on）
+# 起動: docker compose up -d --build
+# ポートは PC の中（127.0.0.1）にだけ開く。スマホからは Tailscale（tailscale serve --bg 8000）経由で使う
+name: rock-on
+services:
+  rock-on:
+    container_name: rock-on
+    build: .
+    image: rock-on:local
+    ports:
+      - "127.0.0.1:${HOST_PORT:-8000}:8000"
+    env_file:
+      - config.env          # API キーなどの設定（git には入れない）
+    environment:
+      STORAGE_DIR: /storage
+    volumes:
+      # 録音・要約・文字起こしモデル・Claude Code のログイン情報（コンテナを作り直しても消えない）
+      - D:/server/rock-on:/storage
+    restart: always         # PC を再起動しても、Docker が動けば自動で起動する

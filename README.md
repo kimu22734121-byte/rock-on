@@ -79,6 +79,36 @@
 **長い会議では、画面をつけたままにしておくのが確実です**（録音中は自動で消えない設定になっています）。
 完全なバックグラウンド録音が必要になったら、この Web アプリを Capacitor でネイティブアプリ化する方法があります。
 
+## Docker で動かす（おすすめ）
+
+Docker Desktop が入った Windows PC なら、`start.bat` の代わりに Docker で動かせます。Python などを PC に入れる必要がなく、PC を再起動しても自動で立ち上がります。
+
+**最初の 1 回**
+1. [Docker Desktop](https://www.docker.com/products/docker-desktop/) を入れ、設定（Settings → General）で **「Start Docker Desktop when you sign in」をオン**にする
+2. `rock-on` フォルダに `config.env` を作る（`config.env.example` をコピー。API キーを使わないなら `ANTHROPIC_API_KEY` の行は消してよい）
+3. `rock-on` フォルダで PowerShell を開き、次を実行（初回は 10 分ほどかかります）
+   ```powershell
+   docker compose up -d --build
+   ```
+4. **Claude Code にログイン**（Claude Code で要約する場合。1 回だけ）
+   ```powershell
+   docker exec -it rock-on claude auth login
+   ```
+   表示されたアドレスをブラウザで開き、**Pro / Max プランの claude.ai アカウント**で許可して、表示されたコードを PowerShell に貼り付けます
+5. ブラウザで http://localhost:8000 が開ければ完成。スマホからは今までどおり Tailscale（`tailscale serve --bg 8000`）で使えます
+
+**保存場所**：録音・要約・文字起こしモデル・Claude Code のログイン情報は、すべて **`D:\server\rock-on`** に保存されます（`docker-compose.yml` の `volumes`）。コンテナを作り直しても消えません。
+
+**更新するとき**：新しいファイルに入れ替えてから、もう一度 `docker compose up -d --build`
+
+**よく使うコマンド**
+| したいこと | コマンド |
+|---|---|
+| 動いているか見る | `docker compose ps` |
+| 黒い画面の表示（ログ）を見る | `docker compose logs -f` |
+| 止める / 起動する | `docker compose stop` / `docker compose start` |
+| Claude Code のログイン状態 | `docker exec rock-on claude auth status` |
+
 ## セットアップ（Windows）
 
 1. [Python](https://www.python.org/downloads/) をインストール（3.12 以上。インストール画面で **「Add python.exe to PATH」にチェック**）
