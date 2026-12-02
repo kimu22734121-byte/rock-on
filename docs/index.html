@@ -129,9 +129,10 @@
       <textarea id="instr" placeholder="どうまとめたいか（任意）例: 3 行で / 手順書の形で / やることだけ箇条書きで"></textarea>
     </div>
     <label class="lbl">要約の方法</label>
-    <div class="seg" id="modeSeg">
-      <button data-mode="auto">⚡ 自動（API）</button>
-      <button data-mode="manual">📋 手動（無料）</button>
+    <div class="seg kinds" id="modeSeg">
+      <button data-mode="cli">💻<br>Claude Code</button>
+      <button data-mode="auto">⚡<br>API</button>
+      <button data-mode="manual">📋<br>手動</button>
     </div>
     <p class="muted" id="modeHint" style="margin:6px 0 0"></p>
     <div id="modelRow" class="hidden">
@@ -423,13 +424,21 @@ try { const k = localStorage.getItem("kind"); if (k && KINDS[k]) kind = k; } cat
 renderKind();
 
 // 要約の方法: auto = Claude API で自動 / manual = claude.ai に貼り付け
-let apiAvailable = false;
+let apiAvailable = false, cliAvailable = false, defaultMode = "";
 let apiKeepDays = 0;   // サーバーが録音ファイルを残す日数（0 = 自動では消さない）
 // 1095 日 → 「3 年」、180 日 → 「180 日」のように読みやすくする
 const keepText = (d) => d % 365 === 0 ? `${d / 365} 年` : `${d} 日`;
-let mode = (() => { try { return localStorage.getItem("summaryMode") || "auto"; } catch { return "auto"; } })();
+// 要約の方法: cli = PC の Claude Code（claude -p・定額）/ auto = Claude API（従量）/ manual = claude.ai に貼り付け
+// 自分で選んだことがなければ、サーバーの標準（Claude Code があればそれ）を使う
+let mode = (() => { try { return localStorage.getItem("summaryMode2") || ""; } catch { return ""; } })();
 // 選んだ方法は保存しておき、API キーがないときだけ一時的に手動にする
-const effectiveMode = () => apiAvailable ? mode : "manual";
+const effectiveMode = () => {
+  const want = mode || defaultMode || "cli";
+  if (want === "cli" && cliAvailable) return "cli";
+  if (want === "auto" && apiAvailable) return "auto";
+  if (want === "manual") return "manual";
+  return cliAvailable ? "cli" : apiAvailable ? "auto" : "manual";   // 選んだ方法が使えないとき
+};
 // 自動要約に使うモデル（サーバーから選択肢をもらう）
 let models = [], defaultModel = "", usdJpy = 150;
 // 料金（米ドル）を円で読みやすく: 0.002 → 「0.3 円」、0.03 → 「約 5 円」
@@ -444,20 +453,27 @@ function yen(usd) {
 function costText(j, long) {
   const total = Number(j.total_cost_usd || 0);
   if (j.summary_model === "claude.ai") return total ? `無料（claude.ai）・API ${yen(total)}` : "無料（claude.ai）";
+  if ((j.summary_model || "").startsWith("cli:")) return total ? `定額（Claude Code）・API ${yen(total)}` : "定額（Claude Code）";
   if (!total) return "";
   const last = j.summary_cost && j.summary_cost.usd;
   if (long && last && total - last > 1e-6) return `この要約 ${yen(last)}（この記録の合計 ${yen(total)}）`;
   return yen(total);
 }
 let model = (() => { try { return localStorage.getItem("model") || ""; } catch { return ""; } })();
-const modelLabel = (id) => (models.find(m => m.id === id) || {}).label || (id === "claude.ai" ? "claude.ai（手動）" : id || "");
+const modelLabel = (id) => {
+  id = id || "";
+  if (id.startsWith("cli:")) return `Claude Code（${(models.find(m => m.id === id.slice(4)) || {}).label || "標準のモデル"}）`;
+  return (models.find(m => m.id === id) || {}).label || (id === "claude.ai" ? "claude.ai（手動）" : id);
+};
 const currentModel = () => models.some(m => m.id === model) ? model : (defaultModel || (models[0] || {}).id || "");
 function renderModel() {
-  $("modelRow").classList.toggle("hidden", effectiveMode() !== "auto" || !models.length);
+  $("modelRow").classList.toggle("hidden", effectiveMode() === "manual" || !models.length);
   $("modelSeg").innerHTML = models.map(m =>
     `<button data-model="${esc(m.id)}" class="${m.id === currentModel() ? "on" : ""}">${esc(m.label.split(" ")[0])}<br><small>${esc(m.label.split(" ").slice(1).join(" "))}</small></button>`).join("");
   const cur = models.find(m => m.id === currentModel());
-  $("modelHint").textContent = cur ? cur.note : "";
+  $("modelHint").textContent = effectiveMode() === "cli"
+    ? "定額プランなので、どのモデルでも料金は変わりません（プランで使えないモデルのときは、標準のモデルで要約します）。"
+    : cur ? cur.note : "";
 }
 $("modelSeg").onclick = (e) => {
   const b = e.target.closest("button"); if (!b) return;
@@ -469,18 +485,21 @@ function renderMode() {
   [...$("modeSeg").children].forEach(b => {
     b.classList.toggle("on", b.dataset.mode === effectiveMode());
     if (b.dataset.mode === "auto") b.disabled = !apiAvailable;
+    if (b.dataset.mode === "cli") b.disabled = !cliAvailable;
   });
   renderModel();
-  $("modeHint").textContent = !apiAvailable
-    ? "サーバーに API キーが設定されていないため、手動（claude.ai に貼り付け）で要約します。"
-    : effectiveMode() === "auto"
-      ? "録音後、自動で要約します（Claude API の料金がかかります）。"
-      : "録音後に文字起こしまで自動で行い、要約は claude.ai に貼り付けて作ります（無料）。";
+  const em = effectiveMode();
+  $("modeHint").textContent =
+    em === "cli" ? "録音後、PC の Claude Code（claude -p）で自動で要約します。Claude の定額プランの範囲内なので、API の料金はかかりません。"
+    : em === "auto" ? "録音後、Claude API で自動で要約します（使った分だけ料金がかかります）。"
+    : (!cliAvailable && !apiAvailable
+        ? "PC に Claude Code も API キーもないため、要約は claude.ai に貼り付けて作ります（無料）。"
+        : "録音後に文字起こしまで自動で行い、要約は claude.ai に貼り付けて作ります（無料）。");
 }
 $("modeSeg").onclick = (e) => {
   const b = e.target.closest("button"); if (!b || b.disabled) return;
   mode = b.dataset.mode;
-  try { localStorage.setItem("summaryMode", mode); } catch {}
+  try { localStorage.setItem("summaryMode2", mode); } catch {}
   renderMode();
 };
 // サーバーにつながるか確かめる（つながれば true）
@@ -491,6 +510,7 @@ async function loadConfig() {
     if (r.ok) {
       const c = await r.json();
       apiAvailable = !!c.api_available; apiKeepDays = c.audio_keep_days || 0;
+      cliAvailable = !!c.cli_available; defaultMode = c.default_mode || "";
       models = c.models || []; defaultModel = c.default_model || "";
       usdJpy = c.usd_jpy || 150;
       ok = true;
@@ -1003,9 +1023,13 @@ async function pollJob() {
   }
   const acts = [];
   if (j.summary) acts.push(`<button class="btn sm" id="aCopy">要約をコピー</button>`, `<button class="btn sm" id="aShare">共有</button>`);
-  if (j.transcript && FINAL.includes(j.status) && apiAvailable) {
+  if (j.transcript && FINAL.includes(j.status) && (apiAvailable || cliAvailable)) {
     const pick = models.some(m => m.id === j.model) ? j.model : currentModel();
+    const vias = [cliAvailable && ["cli", "💻 Claude Code"], apiAvailable && ["auto", "⚡ API"]].filter(Boolean);
+    const viaPick = effectiveMode() === "auto" && apiAvailable ? "auto" : vias[0][0];
     acts.push(`<span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      <select id="aVia" class="btn sm" aria-label="要約の方法">${vias.map(([v, l]) =>
+        `<option value="${v}"${v === viaPick ? " selected" : ""}>${l}</option>`).join("")}</select>
       <select id="aModel" class="btn sm" aria-label="要約に使うモデル">${models.map(m =>
         `<option value="${esc(m.id)}"${m.id === pick ? " selected" : ""}>${esc(m.label)}</option>`).join("")}</select>
       <button class="btn sm" id="aRetry">${j.summary ? "で要約し直す" : "で自動要約"}</button></span>`);
@@ -1027,7 +1051,8 @@ async function pollJob() {
   });
   $("aRetry") && ($("aRetry").onclick = async () => {
     const r = await fetch(`${API}/jobs/${j.id}/resummarize`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: $("aModel").value }),
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: $("aModel").value, mode: $("aVia").value }),
     });
     if (!r.ok) return toast((await r.json()).detail || "失敗しました");
     pollJob();

@@ -77,7 +77,8 @@
     <div style="margin-top:12px">
       <label for="mode">要約の方法</label>
       <select id="mode">
-        <option value="auto">⚡ 自動（Claude API で要約・有料）</option>
+        <option value="cli">💻 Claude Code（PC の claude -p で要約・定額プラン内）</option>
+        <option value="auto">⚡ API（Claude API で要約・使った分だけ有料）</option>
         <option value="manual">📋 手動（claude.ai に貼り付けて要約・無料）</option>
       </select>
       <p class="muted" id="modeHint" style="margin:4px 0 0"></p>
@@ -195,6 +196,7 @@ function yen(usd) {
 function costText(j, long) {
   const total = Number(j.total_cost_usd || 0);
   if (j.summary_model === "claude.ai") return total ? `無料（claude.ai）・API ${yen(total)}` : "無料（claude.ai）";
+  if ((j.summary_model || "").startsWith("cli:")) return total ? `定額（Claude Code）・API ${yen(total)}` : "定額（Claude Code）";
   if (!total) return "";
   const last = j.summary_cost && j.summary_cost.usd;
   if (long && last && total - last > 1e-6) return `この要約 ${yen(last)}（この記録の合計 ${yen(total)}）`;
@@ -211,24 +213,33 @@ $("kind").onchange = () => { $("instrField").hidden = $("kind").value !== "other
 
 // 要約の方法（auto / manual）。API キーがなければ manual のみ。
 let apiAvailable = false;
+let cliAvailable = false;
 function renderMode() {
-  const autoOpt = $("mode").querySelector('option[value="auto"]');
-  autoOpt.disabled = !apiAvailable;
-  if (!apiAvailable) $("mode").value = "manual";
-  $("modeHint").textContent = !apiAvailable
-    ? "サーバーに API キーが設定されていないため、手動（claude.ai に貼り付け）で要約します。"
-    : $("mode").value === "auto" ? "録音後、自動で要約します（Claude API の料金がかかります）。" : "文字起こしまで自動で行い、要約は claude.ai で作ります。";
-  $("modelField").hidden = $("mode").value !== "auto" || !$("model").options.length;
+  $("mode").querySelector('option[value="auto"]').disabled = !apiAvailable;
+  $("mode").querySelector('option[value="cli"]').disabled = !cliAvailable;
+  // 選んだ方法が使えなければ、使えるもの（Claude Code → API → 手動）にする
+  if ($("mode").value === "cli" && !cliAvailable) $("mode").value = apiAvailable ? "auto" : "manual";
+  if ($("mode").value === "auto" && !apiAvailable) $("mode").value = cliAvailable ? "cli" : "manual";
+  const v = $("mode").value;
+  $("modeHint").textContent =
+    v === "cli" ? "録音後、PC の Claude Code（claude -p）で自動で要約します。定額プランの範囲内なので、API の料金はかかりません。"
+    : v === "auto" ? "録音後、Claude API で自動で要約します（使った分だけ料金がかかります）。"
+    : "文字起こしまで自動で行い、要約は claude.ai で作ります（無料）。";
+  $("modelField").hidden = v === "manual" || !$("model").options.length;
   const m = $("model").selectedOptions[0];
-  $("btnRetry").textContent = `${m ? m.dataset.label : "Claude API"} で要約`;
+  const via = v === "auto" ? "API" : "Claude Code";
+  $("btnRetry").textContent = `${via}（${m ? m.dataset.label : "標準"}）で要約`;
 }
 $("model").onchange = () => { try { localStorage.setItem("model", $("model").value); } catch {} renderMode(); };
-$("mode") && ($("mode").onchange = () => { try { localStorage.setItem("summaryMode", $("mode").value); } catch {} renderMode(); });
+$("mode") && ($("mode").onchange = () => { try { localStorage.setItem("summaryMode2", $("mode").value); } catch {} renderMode(); });
 (async () => {
-  try { $("mode").value = localStorage.getItem("summaryMode") || "auto"; } catch {}
   try {
     const c = await (await fetch("/api/config")).json();
     apiAvailable = !!c.api_available;
+    cliAvailable = !!c.cli_available;
+    // 自分で選んだことがなければ、サーバーの標準（Claude Code があればそれ）
+    let savedMode = ""; try { savedMode = localStorage.getItem("summaryMode2") || ""; } catch {}
+    $("mode").value = savedMode || c.default_mode || "manual";
     $("model").innerHTML = (c.models || []).map(m =>
       `<option value="${m.id}" data-label="${m.label}">${m.label}　${m.note}</option>`).join("");
     let saved = ""; try { saved = localStorage.getItem("model") || ""; } catch {}
@@ -374,10 +385,12 @@ function showJob(job) {
   const cls = job.status === "error" ? "error" : "";
   $("jobStatus").innerHTML = `<span class="${cls}"></span>`;
   const msg = job.message && job.message !== STATUS[job.status] ? job.message : "";
-  const opt = job.summary_model && [...$("model").options].find(o => o.value === job.summary_model);
+  const smId = (job.summary_model || "").replace(/^cli:/, "");
+  const opt = smId && [...$("model").options].find(o => o.value === smId);
+  const isCli = (job.summary_model || "").startsWith("cli:");
   const cost = job.summary ? costText(job, true) : "";
   const by = job.summary && job.summary_model
-    ? `（要約: ${opt ? opt.dataset.label : job.summary_model === "claude.ai" ? "claude.ai" : job.summary_model}${cost ? " ・ 料金: " + cost : ""}）` : "";
+    ? `（要約: ${isCli ? "Claude Code・" : ""}${opt ? opt.dataset.label : job.summary_model === "claude.ai" ? "claude.ai" : smId}${cost ? " ・ 料金: " + cost : ""}）` : "";
   $("jobStatus").firstChild.textContent = `${STATUS[job.status] || ""} ${msg}${by}` +
     (job.status === "transcribing" ? ` ${Math.round((job.progress || 0) * 100)}%` : "");
   $("jobProgress").value = job.status === "done" ? 1 : job.status === "summarizing" ? 0.95 : (job.progress || 0) * 0.9;
@@ -400,7 +413,7 @@ function showJob(job) {
     $("dlTranscript").href = `/api/jobs/${job.id}/transcript.txt`;
     $("dlSummary").hidden = !job.summary;
     $("dlTranscript").hidden = !job.transcript;
-    $("btnRetry").hidden = !job.transcript || !apiAvailable;
+    $("btnRetry").hidden = !job.transcript || !(apiAvailable || cliAvailable);
     // 失敗したとき、または文字起こしを削除したあと（録音が残っていれば）作り直せる
     $("btnRedo").hidden = !(job.status === "error" || !job.transcript) || !(job.audio_parts || []).length;
     $("btnCopy").hidden = !job.summary;
@@ -443,7 +456,9 @@ $("btnRedo").onclick = async () => {
 $("btnRetry").onclick = async () => {
   // 上の「要約に使うモデル」で選んでいるモデルで要約し直す
   const r = await fetch(`/api/jobs/${currentId}/resummarize`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: $("model").value }),
+    method: "POST", headers: { "Content-Type": "application/json" },
+    // 上の「要約の方法」が API なら API、それ以外は Claude Code で要約し直す（使えないほうはサーバーが置き換える）
+    body: JSON.stringify({ model: $("model").value, mode: $("mode").value === "auto" ? "auto" : "cli" }),
   });
   if (!r.ok) return alert((await r.json()).detail || "失敗しました");
   openJob(currentId);

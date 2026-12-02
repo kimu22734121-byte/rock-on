@@ -61,10 +61,15 @@ def write_view(d: Path, meta: dict, usd_jpy: float = 150.0) -> None:
     info = [KIND_LABELS.get(meta.get("kind"), "📝 その他"), (meta.get("created_at") or "").replace("T", " ")[:16]]
     if meta.get("duration"):
         info.append(_fmt(meta["duration"]))
-    if summary and meta.get("summary_model"):
-        info.append("要約: " + MODEL_LABELS.get(meta["summary_model"], meta["summary_model"]))
+    sm = meta.get("summary_model") or ""
+    if summary and sm.startswith("cli:"):
+        info.append(f"要約: Claude Code（{MODEL_LABELS.get(sm[4:], sm[4:])}）")
+    elif summary and sm:
+        info.append("要約: " + MODEL_LABELS.get(sm, sm))
     total = float(meta.get("total_cost_usd") or 0)
-    if summary and meta.get("summary_model") == "claude.ai":
+    if summary and sm.startswith("cli:"):
+        info.append("料金: 定額プランの範囲内（Claude Code）" + (f"・API {_yen(total, usd_jpy)}" if total else ""))
+    elif summary and meta.get("summary_model") == "claude.ai":
         info.append("料金: 無料（claude.ai）" + (f"・API {_yen(total, usd_jpy)}" if total else ""))
     elif total:
         info.append("料金: " + _yen(total, usd_jpy))

@@ -49,7 +49,7 @@ echo.
 echo Claude API キーを入力してください。https://platform.claude.com で取得できます。
 echo   キーがあると、録音後に要約まで自動で作成します。有料、1 時間で約 40 円です。
 echo   キーなしで使う場合は、何も入力せずに Enter を押してください。
-echo   その場合、要約は claude.ai に貼り付けて作ります。無料です。
+echo   PC に Claude Code が入っていれば、キーがなくても定額プランの範囲内で自動で要約できます。
 echo 入力内容はこのフォルダの config.env に保存され、次回からは聞かれません。
 set /p "ANTHROPIC_API_KEY=API キー: "
 if defined ANTHROPIC_API_KEY goto save_key
@@ -61,7 +61,7 @@ goto no_key
 echo 保存しました。
 goto have_key
 :no_key
-echo [お知らせ] API キーなしで起動します。要約は claude.ai に貼り付ける方法で作成します。
+echo [お知らせ] API キーなしで起動します。要約は Claude Code（PC に入っていれば）か、claude.ai に貼り付ける方法で作成します。
 :have_key
 if not defined PORT set "PORT=8000"
 

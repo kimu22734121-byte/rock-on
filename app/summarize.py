@@ -8,7 +8,13 @@
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
+import subprocess
+import tempfile
+import threading
+from pathlib import Path
 
 import anthropic
 
@@ -209,3 +215,97 @@ def summarize(transcript: str, model: str | None = None, **kwargs) -> tuple[str,
         text += "\n\n（※ 出力上限に達したため、要約が途中で切れています）"
     # 断られて別のモデルが続きを書いた場合も、実際に書いたモデル（message.model）の料金で計算する
     return text, estimate_cost(getattr(message, "model", None) or model, message.usage)
+
+
+# ---- Claude Code（claude -p）で要約する（定額プランの範囲内で、API 料金なし） ----
+
+class CliError(RuntimeError):
+    """claude -p での要約に失敗したとき（画面に出す日本語の説明つき）。"""
+
+
+_cli_lock = threading.Lock()  # 定額プランの利用上限を使いすぎないよう、同時に 1 件ずつ
+
+
+def cli_path() -> str | None:
+    """PC に入っている claude コマンドの場所。見つからなければ None。"""
+    custom = os.getenv("CLAUDE_CLI", "").strip().strip('"')
+    if custom:
+        return custom if Path(custom).exists() else None
+    found = shutil.which("claude")
+    if found:
+        return found
+    # Windows の公式インストーラーの既定の場所（PATH に入る前に start.bat を起動した場合など）
+    for p in (Path.home() / ".local" / "bin" / "claude.exe", Path.home() / ".local" / "bin" / "claude"):
+        if p.exists():
+            return str(p)
+    return None
+
+
+def cli_available() -> bool:
+    return cli_path() is not None
+
+
+def _cli_error_message(text: str) -> str:
+    t = text.lower()
+    if "login" in t or "/login" in t or "api key" in t or "authenticat" in t or "oauth" in t:
+        return ("PC の Claude Code にログインしていません。つけっぱなし PC でコマンドプロンプトを開き、"
+                "「claude」と入力してログインしてから、「要約し直す」を押してください。")
+    if "limit" in t and ("usage" in t or "reached" in t or "rate" in t):
+        return ("Claude の定額プランの利用上限に達しました。時間をおいてから「要約し直す」を押すか、"
+                "API か手動（claude.ai）で要約してください。")
+    return f"Claude Code での要約に失敗しました（詳細: {text.strip()[:300]}）"
+
+
+def _run_cli(exe: str, prompt: str, model: str | None) -> dict:
+    args = [exe, "-p", "--output-format", "json", "--no-session-persistence",
+            "--strict-mcp-config", "--tools", ""]
+    if model:
+        args += ["--model", model]
+    env = dict(os.environ)
+    # API キーがあると、定額プランではなく API 料金で動いてしまうので渡さない
+    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"):
+        env.pop(k, None)
+    # 何も入っていないフォルダで動かす（PC のファイルを読ませない）
+    with tempfile.TemporaryDirectory(prefix="rock-on-cli-") as cwd:
+        try:
+            r = subprocess.run(args, input=prompt, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", cwd=cwd, env=env, timeout=30 * 60)
+        except FileNotFoundError:
+            raise CliError("PC に Claude Code（claude コマンド）が見つかりません。README の「Claude Code で要約する」を見て入れてください。")
+        except subprocess.TimeoutExpired:
+            raise CliError("Claude Code での要約が 30 分たっても終わりませんでした。もう一度お試しください。")
+    out = (r.stdout or "").strip()
+    try:
+        data = json.loads(out[out.index("{"):]) if "{" in out else {}
+    except ValueError:
+        data = {}
+    if r.returncode != 0 or not data or data.get("is_error") or not (data.get("result") or "").strip():
+        raise CliError(_cli_error_message((data.get("result") if data else "") or r.stderr or out or f"終了コード {r.returncode}"))
+    return data
+
+
+def summarize_cli(transcript: str, model: str | None = None, **kwargs) -> tuple[str, dict]:
+    """PC の Claude Code（claude -p）で要約し、(要約, 料金の情報) を返す。
+
+    定額プラン（Pro / Max）の範囲内で動くので、API の料金はかからない。
+    """
+    if not transcript.strip():
+        return "文字起こし結果が空でした。録音に音声が含まれているか確認してください。", {"usd": 0.0}
+    exe = cli_path()
+    if not exe:
+        raise CliError("PC に Claude Code（claude コマンド）が見つかりません。README の「Claude Code で要約する」を見て入れてください。")
+    prompt = manual_prompt(transcript, **kwargs) + "\n\n要約の Markdown だけを出力してください（前置きや確認の質問は不要です）。"
+    with _cli_lock:
+        try:
+            data = _run_cli(exe, prompt, model)
+        except CliError as e:
+            # ログインしていない・上限に達した、はモデルを変えても同じなので、やり直さない
+            if not model or "ログイン" in str(e) or "上限" in str(e):
+                raise
+            # プランによっては選んだモデルが使えないので、Claude Code の標準のモデルでもう一度
+            data = _run_cli(exe, prompt, None)
+            model = None
+    text = data["result"].strip()
+    used = next(iter(data.get("modelUsage") or {}), None) or model or "claude-code"
+    return text, {"usd": 0.0, "subscription": True, "model": used,
+                  "equiv_usd": round(float(data.get("total_cost_usd") or 0), 6)}

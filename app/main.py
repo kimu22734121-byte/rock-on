@@ -25,7 +25,9 @@ from fastapi.staticfiles import StaticFiles
 
 from .media import needs_conversion, to_m4a
 from .view import write_view
-from .summarize import KINDS, MODEL as DEFAULT_MODEL, MODELS, api_available, manual_prompt, summarize
+from .summarize import (
+    KINDS, MODEL as DEFAULT_MODEL, MODELS, CliError, api_available, cli_available, manual_prompt, summarize, summarize_cli,
+)
 from .transcribe import transcribe
 
 from .storage import DATA_DIR, ROOT, SERVER_NAME, STORAGE_DIR, prepare as _prepare_storage
@@ -100,6 +102,8 @@ def _write_meta(d: Path, **updates) -> dict:
 
 
 def _error_message(e: Exception) -> str:
+    if isinstance(e, CliError):
+        return str(e)
     if isinstance(e, anthropic.AuthenticationError) or "authentication method" in str(e):
         return "Claude API の認証に失敗しました。API キーを確認するか、「claude.ai に貼り付けて要約」を使ってください。"
     if isinstance(e, anthropic.PermissionDeniedError) or "credit balance" in str(e).lower():
@@ -172,13 +176,22 @@ def _summarize_job(d: Path, transcript: str) -> None:
         _write_meta(d, status="transcribed", message="文字起こし完了。claude.ai に貼り付けて要約してください", progress=1.0)
         _refresh_view(d)
         return
-    _write_meta(d, status="summarizing", message=f"Claude（{MODELS.get(meta.get('model') or DEFAULT_MODEL, {}).get('label', '')}）で要約中…", progress=1.0)
     model = meta.get("model") if meta.get("model") in MODELS else DEFAULT_MODEL
-    summary, cost = summarize(transcript, model=model, **_summary_kwargs(meta))
+    label = MODELS.get(model, {}).get("label", "")
+    if meta.get("summary_mode") == "cli":
+        # PC の Claude Code（claude -p）。定額プランの範囲内なので API 料金はかからない
+        _write_meta(d, status="summarizing", message=f"Claude Code（{label}）で要約中…", progress=1.0)
+        summary, cost = summarize_cli(transcript, model=model, **_summary_kwargs(meta))
+        used = cost.get("model") or model
+        summary_model = f"cli:{used}"
+    else:
+        _write_meta(d, status="summarizing", message=f"Claude API（{label}）で要約中…", progress=1.0)
+        summary, cost = summarize(transcript, model=model, **_summary_kwargs(meta))
+        summary_model = model
     (d / "summary.md").write_text(summary, encoding="utf-8")
-    # この要約の料金と、この記録で使った API 料金の累計（要約し直した分も含む）
+    # この要約の料金と、この記録で使った API 料金の累計（要約し直した分も含む。Claude Code は 0）
     total = round(float(_read_meta(d).get("total_cost_usd") or 0) + cost.get("usd", 0), 6)
-    _write_meta(d, status="done", message="完了", summary_model=model, summary_cost=cost, total_cost_usd=total)
+    _write_meta(d, status="done", message="完了", summary_model=summary_model, summary_cost=cost, total_cost_usd=total)
     _refresh_view(d)
 
 
@@ -251,6 +264,20 @@ def _find_by_client_id(client_id: str) -> str | None:
     return None
 
 
+def _pick_mode(requested: str) -> str:
+    """選ばれた要約の方法が、この PC で使えなければ、使えるものに置き換える。"""
+    if requested == "cli" and cli_available():
+        return "cli"
+    if requested == "auto" and api_available():
+        return "auto"
+    if requested in ("cli", "auto"):  # 選んだ方法が使えない → 使えるほうの自動、なければ手動
+        if cli_available():
+            return "cli"
+        if api_available():
+            return "auto"
+    return "manual"
+
+
 @app.post("/api/jobs")
 async def create_job(
     audio: list[UploadFile] = File(...),
@@ -269,7 +296,8 @@ async def create_job(
     client_id は録音アプリが付ける ID。通信が切れて再送されても二重登録しない。
     kind: "meeting"（会議）/ "lecture"（講習会）/ "conversation"（会話）/ "other"（その他）
     instructions: まとめ方の希望（任意。例: 「3 行で」「手順書の形で」）
-    summary_mode: "auto"（Claude API で自動要約）/ "manual"（claude.ai に貼り付けて要約）
+    summary_mode: "cli"（PC の Claude Code = claude -p で自動要約・定額）/ "auto"（Claude API で自動要約・従量）
+                  / "manual"（claude.ai に貼り付けて要約）
     """
     client_id = client_id.strip()[:100]
     with _create_lock:
@@ -301,7 +329,7 @@ async def create_job(
         marks=_parse_marks(marks),
         audio_original_names=[up.filename or "" for up in audio],
         # API キーがなければ自動要約はできないので手動にする
-        summary_mode="auto" if summary_mode == "auto" and api_available() else "manual",
+        summary_mode=_pick_mode(summary_mode),
         model=model if model in MODELS else DEFAULT_MODEL,
         audio_parts=[p.name for p in parts],
         status="queued",
@@ -402,8 +430,12 @@ def get_costs():
 @app.get("/api/config")
 def get_config():
     """画面側で「自動要約」を選べるか、録音ファイルを何日残すかなどの情報。"""
+    cli = cli_available()
     return {
         "api_available": api_available(),
+        "cli_available": cli,
+        # 要約の方法の標準: Claude Code があればそれ（定額）、なければ API、どちらもなければ手動
+        "default_mode": "cli" if cli else ("auto" if api_available() else "manual"),
         "audio_keep_days": AUDIO_KEEP_DAYS,
         "server_name": SERVER_NAME,
         "models": [{"id": k, **v} for k, v in MODELS.items()],
@@ -589,14 +621,18 @@ def retry_job(job_id: str):
 
 
 @app.post("/api/jobs/{job_id}/resummarize")
-def resummarize(job_id: str, model: str | None = Body(None, embed=True)):
-    """文字起こしは再利用して、Claude API で要約する（やり直し・手動から自動への切り替え）。"""
+def resummarize(job_id: str, model: str | None = Body(None, embed=True), mode: str | None = Body(None, embed=True)):
+    """文字起こしは再利用して、自動で要約し直す。
+
+    mode: "cli"（Claude Code・定額）/ "auto"（API・従量）。省略時は使えるほう（Claude Code を優先）。
+    """
     d = _job_dir(job_id)
     if not (d / "transcript.txt").exists():
         raise HTTPException(400, "文字起こしがまだありません")
-    if not api_available():
-        raise HTTPException(400, "API キーが設定されていないため自動要約は使えません")
-    updates = {"summary_mode": "auto"}
+    chosen = _pick_mode(mode or "cli")
+    if chosen == "manual":
+        raise HTTPException(400, "Claude Code も API キーも使えないため、自動では要約できません")
+    updates = {"summary_mode": chosen}
     if model in MODELS:
         updates["model"] = model   # 要約し直すときに選んだモデル
     _write_meta(d, **updates)
