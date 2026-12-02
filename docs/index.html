@@ -1,0 +1,1242 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="録音">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>録音メモ</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+<style>
+  :root {
+    --bg:#f4f5f7; --card:#fff; --text:#111827; --sub:#6b7280; --line:#e5e7eb;
+    --accent:#2563eb; --rec:#dc2626; --star:#f59e0b; --ok:#059669;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0b0f17; --card:#161b26; --text:#e5e7eb; --sub:#9ca3af; --line:#273042;
+      --accent:#60a5fa; --rec:#f87171; --star:#fbbf24; --ok:#34d399; }
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; }
+  body { background:var(--bg); color:var(--text); font-family:system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    line-height:1.55; padding-bottom:calc(64px + env(safe-area-inset-bottom)); }
+  header { padding:calc(12px + env(safe-area-inset-top)) 16px 8px; display:flex; align-items:center; justify-content:space-between; }
+  header h1 { font-size:1.15rem; margin:0; }
+  .view { padding:0 16px 24px; max-width:640px; margin:0 auto; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px; }
+  .muted { color:var(--sub); font-size:.85rem; }
+  .seg { display:flex; background:var(--bg); border-radius:10px; padding:3px; gap:3px; }
+  .seg button { flex:1; border:0; background:transparent; padding:8px; border-radius:8px; font:inherit; color:var(--sub); }
+  .seg button.on { background:var(--card); color:var(--text); font-weight:600; box-shadow:0 1px 2px #0002; }
+  input[type=text], input[type=search], textarea { width:100%; padding:10px; border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--text); font:inherit; font-size:16px; }
+  textarea { min-height:56px; }
+  details summary { cursor:pointer; color:var(--sub); font-size:.9rem; padding:4px 0; }
+  .field { margin-top:10px; }
+
+  .recorder { text-align:center; padding:20px 14px; }
+  .timer { font-size:3rem; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:.02em; }
+  .state { min-height:1.5em; color:var(--sub); }
+  .state.live { color:var(--rec); font-weight:600; }
+  .meter { height:6px; background:var(--line); border-radius:3px; overflow:hidden; margin:10px auto 18px; max-width:280px; }
+  .meter i { display:block; height:100%; width:0; background:var(--ok); transition:width .1s; }
+  .bigbtn { width:96px; height:96px; border-radius:50%; border:6px solid var(--line); background:var(--rec); color:#fff; font-size:1rem; font-weight:700; }
+  .controls { display:flex; justify-content:center; align-items:center; gap:18px; }
+  .circle { width:68px; height:68px; border-radius:50%; border:1px solid var(--line); background:var(--card); color:var(--text); font-size:.72rem; font-weight:600; white-space:nowrap; padding:0; }
+  .circle.stop { background:var(--text); color:var(--card); }
+  .star { width:96px; height:96px; border-radius:50%; border:0; background:var(--star); color:#111; font-size:1rem; font-weight:800; line-height:1.2; }
+  .star:active { transform:scale(.94); }
+  .flash { animation:flash .5s; }
+  @keyframes flash { from { box-shadow:0 0 0 0 var(--star); } to { box-shadow:0 0 0 24px transparent; } }
+  .hidden { display:none !important; }
+
+  .banner { border-radius:12px; padding:12px; margin-bottom:12px; font-size:.92rem; }
+  .banner.warn { background:#fef3c7; color:#78350f; }
+  .banner.err { background:#fee2e2; color:#7f1d1d; }
+  .banner.info { background:#dbeafe; color:#1e3a8a; }
+  .banner button { margin-top:8px; }
+  .btn { font:inherit; padding:10px 16px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--text); }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .btn.danger { color:var(--rec); }
+  .btn.sm { padding:6px 12px; font-size:.85rem; }
+
+  ul.list { list-style:none; margin:0; padding:0; }
+  ul.list li { padding:12px 0; border-bottom:1px solid var(--line); display:flex; gap:10px; align-items:center; }
+  ul.list li:last-child { border-bottom:0; }
+  ul.list .grow { flex:1; min-width:0; }
+  ul.list .title { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pill { font-size:.75rem; padding:2px 8px; border-radius:99px; background:var(--bg); color:var(--sub); white-space:nowrap; }
+  .pill.done { color:var(--ok); } .pill.error { color:var(--rec); } .pill.busy { color:var(--accent); } .pill.wait { color:var(--star); }
+  .steps { margin:8px 0 0; padding:0; list-style:none; counter-reset:st; }
+  .steps li { margin:10px 0; }
+  .seg button:disabled { opacity:.4; }
+  .seg.kinds button { line-height:1.3; padding:6px 2px; font-size:.85rem; }
+  label.lbl { display:block; font-size:.85rem; color:var(--sub); margin:10px 0 4px; }
+  .marks li { padding:6px 0 !important; }
+  .snip { font-size:.8rem; color:var(--sub); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .snip mark { background:var(--star); color:#111; border-radius:3px; padding:0 2px; }
+  .danger-zone { display:flex; gap:8px; flex-wrap:wrap; }
+  label.pick { display:flex; align-items:center; gap:8px; padding:6px 0; font-size:.95rem; }
+  label.pick input { width:20px; height:20px; }
+  .marks .t { font-variant-numeric:tabular-nums; color:var(--star); font-weight:700; }
+
+  .md { overflow-wrap:anywhere; font-size:.95rem; }
+  .md h1 { font-size:1.25rem; } .md h2 { font-size:1.08rem; margin-top:1.4em; } .md h3 { font-size:1rem; }
+  .md table { border-collapse:collapse; display:block; overflow-x:auto; }
+  .md th, .md td { border:1px solid var(--line); padding:4px 6px; font-size:.85rem; }
+  pre.tx { white-space:pre-wrap; font-size:.85rem; margin:0; }
+  progress { width:100%; }
+  audio { width:100%; margin-top:6px; }
+
+  nav.tabs { position:fixed; left:0; right:0; bottom:0; display:flex; background:var(--card); border-top:1px solid var(--line);
+    padding-bottom:env(safe-area-inset-bottom); z-index:5; }
+  nav.tabs button { flex:1; border:0; background:transparent; padding:10px 0 12px; font:inherit; font-size:.8rem; color:var(--sub); }
+  nav.tabs button b { display:block; font-size:1.3rem; line-height:1.2; }
+  nav.tabs button.on { color:var(--accent); font-weight:600; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="hdr">録音</h1>
+  <span style="display:flex;gap:10px;align-items:center">
+    <span class="muted" id="net"></span>
+    <button class="btn sm" id="btnSettings" aria-label="設定">⚙ 設定</button>
+  </span>
+</header>
+
+<!-- ================= 録音画面 ================= -->
+<div class="view" style="padding-bottom:0"><div id="banners"></div></div>
+
+<section class="view" id="vRec">
+
+  <div class="card" id="setup">
+    <div class="seg kinds" id="kindSeg">
+      <button data-kind="meeting" class="on">🗣<br>会議</button>
+      <button data-kind="lecture">📚<br>講習会</button>
+      <button data-kind="conversation">💬<br>会話</button>
+      <button data-kind="other">📝<br>その他</button>
+    </div>
+    <p class="muted" id="kindHint" style="margin:6px 0 0"></p>
+    <div class="field"><input type="text" id="title" placeholder="タイトル（任意）例: 定例会議"></div>
+    <div class="field hidden" id="instrField">
+      <textarea id="instr" placeholder="どうまとめたいか（任意）例: 3 行で / 手順書の形で / やることだけ箇条書きで"></textarea>
+    </div>
+    <label class="lbl">要約の方法</label>
+    <div class="seg" id="modeSeg">
+      <button data-mode="auto">⚡ 自動（API）</button>
+      <button data-mode="manual">📋 手動（無料）</button>
+    </div>
+    <p class="muted" id="modeHint" style="margin:6px 0 0"></p>
+    <div id="modelRow" class="hidden">
+      <label class="lbl">要約に使うモデル</label>
+      <div class="seg kinds" id="modelSeg"></div>
+      <p class="muted" id="modelHint" style="margin:6px 0 0"></p>
+    </div>
+    <details class="field">
+      <summary>補足（参加者名・専門用語など）</summary>
+      <textarea id="notes" placeholder="例: 参加者 田中・鈴木 / 用語: SLA, KPI"></textarea>
+      <p class="muted">文字起こしと要約で固有名詞を正しく認識しやすくなります。</p>
+    </details>
+  </div>
+
+  <div class="card recorder">
+    <div class="timer" id="timer">00:00:00</div>
+    <div class="state" id="state">ボタンを押すと録音を開始します</div>
+    <div class="meter"><i id="level"></i></div>
+
+    <div class="controls" id="idleCtl">
+      <button class="bigbtn" id="btnStart" aria-label="録音開始">● 録音</button>
+    </div>
+    <div class="controls hidden" id="liveCtl">
+      <button class="circle" id="btnPause">一時停止</button>
+      <button class="star" id="btnMark">★<br>ここ重要</button>
+      <button class="circle stop" id="btnStop">■ 停止</button>
+    </div>
+  </div>
+
+  <div class="card hidden" id="markCard">
+    <strong>★ 重要マーク</strong> <span class="muted">（タップでメモを追加）</span>
+    <ul class="list marks" id="markList"></ul>
+  </div>
+
+  <div class="card" id="fileCard">
+    <strong>📁 録音済みのファイルからまとめる</strong>
+    <p class="muted" style="margin:4px 0 10px">ボイスメモやほかのアプリで録った音声、講習会の動画などを選べます。上の「会議／講習会」「タイトル」「要約の方法」の設定が使われます。</p>
+    <label class="btn" for="filePick" style="display:inline-block">ファイルを選ぶ</label>
+    <input type="file" id="filePick" accept="audio/*,video/*,.m4a,.mp3,.wav,.aac,.ogg,.opus,.webm,.mp4,.mov" multiple class="hidden">
+    <ul class="list" id="fileList"></ul>
+    <label id="joinRow" class="muted hidden" style="display:flex;gap:8px;align-items:flex-start;margin:6px 0">
+      <input type="checkbox" id="joinFiles" checked style="margin-top:4px">
+      <span>1 つの記録としてつなげる（講習会の前半・後半など、分かれたファイルの場合）。オフにすると、ファイルごとに別の記録になります。</span>
+    </label>
+    <div id="fileProg" class="hidden"><progress max="1" value="0" id="fileProgBar"></progress><span class="muted" id="fileProgText"></span></div>
+    <button class="btn primary hidden" id="fileSend" style="margin-top:8px">送信してまとめる</button>
+  </div>
+
+  <p class="muted" id="tips">
+    録音データは 5 秒ごとにこのスマホ内に保存され、停止すると自動でまとめ用サーバーに送信されます。
+    電波がなくても録音でき、つながったときに送信されます。
+  </p>
+</section>
+
+<!-- ================= 記録一覧 ================= -->
+<section class="view hidden" id="vList">
+  <div class="card" id="pendingCard">
+    <strong>送信待ち（このスマホ内）</strong>
+    <ul class="list" id="pendingList"></ul>
+  </div>
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong>まとめ済み・処理中</strong>
+      <button class="btn sm" id="btnReload">更新</button>
+    </div>
+    <div class="field">
+      <input type="search" id="q" placeholder="🔍 キーワードで探す（タイトル・要約・文字起こし）" autocomplete="off">
+    </div>
+    <p class="muted hidden" id="costInfo" style="margin:6px 0 0"></p>
+    <p class="muted hidden" id="qInfo" style="margin:6px 0 0"></p>
+    <ul class="list" id="jobList"></ul>
+  </div>
+</section>
+
+<!-- ================= 詳細 ================= -->
+<section class="view hidden" id="vDetail">
+  <button class="btn sm" id="btnBack">← 一覧へ</button>
+  <div class="card" style="margin-top:12px">
+    <div style="display:flex;justify-content:space-between;gap:8px">
+      <strong id="dTitle"></strong><span class="pill" id="dStatus"></span>
+    </div>
+    <div class="muted" id="dMeta"></div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap">
+      <span class="pill" id="dKind"></span>
+      <button class="btn sm" id="dEditBtn">種類・タイトルを変更</button>
+    </div>
+    <div id="dEdit" class="hidden" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
+      <div class="seg kinds" id="eKindSeg">
+        <button data-kind="meeting">🗣<br>会議</button>
+        <button data-kind="lecture">📚<br>講習会</button>
+        <button data-kind="conversation">💬<br>会話</button>
+        <button data-kind="other">📝<br>その他</button>
+      </div>
+      <div class="field"><input type="text" id="eTitle" placeholder="タイトル"></div>
+      <div class="field hidden" id="eInstrField">
+        <textarea id="eInstr" placeholder="どうまとめたいか（任意）例: 3 行で / 手順書の形で"></textarea>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button class="btn sm primary" id="eSave">保存</button>
+        <button class="btn sm" id="eCancel">やめる</button>
+      </div>
+    </div>
+    <progress id="dProg" max="1" value="0"></progress>
+    <div id="dErr" class="banner err hidden"></div>
+    <div id="dActions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"></div>
+    <div id="dAudio"></div>
+  </div>
+  <div class="card hidden" id="dManual">
+    <details id="dManualBox" open>
+      <summary><strong>📋 claude.ai で要約する（無料）</strong></summary>
+      <ol class="steps">
+        <li>① <button class="btn sm primary" id="mCopy">指示と文字起こしをコピー</button></li>
+        <li>② <a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="btn sm">claude.ai を開く</button></a>
+          <div class="muted">新しいチャットに貼り付けて送信します。</div></li>
+        <li>③ Claude の回答をコピーして、ここに貼り付け:
+          <textarea id="mPaste" placeholder="ここに Claude の回答を貼り付け" style="min-height:120px;margin-top:6px"></textarea>
+          <button class="btn sm primary" id="mSave" style="margin-top:6px">要約として保存</button></li>
+      </ol>
+      <textarea id="mFallback" class="hidden" readonly style="min-height:120px"></textarea>
+      <p class="muted">無料プランは 1 日の利用回数に上限があります。長い録音は、貼り付けると添付ファイルの形になりますが、そのまま送信して大丈夫です。</p>
+    </details>
+  </div>
+
+  <div class="card hidden" id="dMarksCard">
+    <strong>★ 重要マーク</strong>
+    <ul class="list marks" id="dMarks"></ul>
+  </div>
+  <div class="card">
+    <div class="seg" id="dSeg">
+      <button data-t="sum" class="on">要約</button>
+      <button data-t="tx">文字起こし</button>
+    </div>
+    <div class="md" id="dSum" style="margin-top:10px"></div>
+    <pre class="tx hidden" id="dTx" style="margin-top:10px"></pre>
+  </div>
+  <div class="card">
+    <strong>削除</strong>
+    <p class="muted" style="margin:4px 0 6px" id="delNote"></p>
+    <div id="delPick">
+      <p class="muted" style="margin:0 0 4px">削除するものを選んでください</p>
+      <label class="pick" id="pkAudio"><input type="checkbox" value="audio"> 録音ファイル</label>
+      <label class="pick" id="pkTx"><input type="checkbox" value="transcript"> 文字起こし</label>
+      <label class="pick" id="pkSum"><input type="checkbox" value="summary"> 要約</label>
+      <p id="delWarn" class="muted" style="margin:6px 0 0;color:var(--rec)"></p>
+    </div>
+    <div class="danger-zone" style="margin-top:10px">
+      <button class="btn sm" id="delSel" disabled>選んだものを削除</button>
+      <button class="btn sm danger" id="delAll">この記録をすべて削除</button>
+    </div>
+    <p class="muted" id="delAsk" style="margin:8px 0 0"></p>
+  </div>
+</section>
+
+<!-- ================= 設定 ================= -->
+<section class="view hidden" id="vSet">
+  <div class="card">
+    <strong>まとめサーバーのアドレス</strong>
+    <p class="muted" style="margin:4px 0 10px" id="srvNote">
+      PC で動かしているまとめサーバーのアドレスを入れてください。Tailscale を使っている場合は
+      <b>https://PC名.xxxx.ts.net</b> の形です（PC で「tailscale serve status」を実行すると表示されます）。
+    </p>
+    <input type="text" id="srv" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://my-pc.tail1234.ts.net">
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+      <button class="btn primary" id="srvSave">接続して保存</button>
+      <button class="btn" id="srvClear">この画面のサーバーを使う</button>
+    </div>
+    <p id="srvStatus" class="muted" style="margin:10px 0 0"></p>
+  </div>
+  <div class="card">
+    <strong>うまくつながらないとき</strong>
+    <ul class="muted" style="padding-left:1.2em;margin:6px 0 0">
+      <li>スマホの Tailscale がオンになっているか確認してください</li>
+      <li>PC でまとめサーバー（start.bat）が動いているか確認してください</li>
+      <li>アドレスは https:// で始まる必要があります</li>
+      <li>「ローカルネットワークへのアクセス」の確認が出たら「許可」を押してください</li>
+    </ul>
+  </div>
+</section>
+
+<nav class="tabs">
+  <button class="on" data-v="vRec"><b>●</b>録音</button>
+  <button data-v="vList"><b>☰</b>記録</button>
+</nav>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+// まとめサーバーの場所。空のときは、この画面を配っているサーバー（PC の /rec/）を使う。
+// GitHub Pages から開いたときは、設定画面で PC のアドレス（https://….ts.net）を保存する。
+let serverUrl = "";
+try { serverUrl = localStorage.getItem("serverUrl") || ""; } catch {}
+let API = (serverUrl || "") + "/api";
+function normalizeServer(u) {
+  u = (u || "").trim();
+  if (!u) return "";
+  if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+  return u.replace(/\/+$/, "").replace(/\/(rec|api)$/i, "");
+}
+function setServer(u) {
+  serverUrl = u;
+  API = (serverUrl || "") + "/api";
+  try { u ? localStorage.setItem("serverUrl", u) : localStorage.removeItem("serverUrl"); } catch {}
+}
+const STATUS = { uploading:"受信中", queued:"順番待ち", transcribing:"文字起こし中", transcribed:"要約待ち", summarizing:"要約中", done:"完了", error:"エラー" };
+const pillClass = (st) => st === "done" ? "done" : st === "error" ? "error" : st === "transcribed" ? "wait" : "busy";
+const FINAL = ["done", "error", "transcribed"];
+const fmt = (sec) => { sec = Math.max(0, Math.floor(sec)); return [sec/3600, sec%3600/60, sec%60].map(n => String(Math.floor(n)).padStart(2,"0")).join(":"); };
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+
+// ================= IndexedDB（録音データの保存先） =================
+const db = {
+  _p: null,
+  open() {
+    return this._p ??= new Promise((res, rej) => {
+      const r = indexedDB.open("recorder", 1);
+      r.onupgradeneeded = () => {
+        const d = r.result;
+        d.createObjectStore("recs", { keyPath: "id" });
+        d.createObjectStore("chunks", { autoIncrement: true }).createIndex("recId", "recId");
+      };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  },
+  async tx(store, mode, fn) {
+    const d = await this.open();
+    return new Promise((res, rej) => {
+      const t = d.transaction(store, mode);
+      const out = fn(t.objectStore(store));
+      t.oncomplete = () => res(out && "result" in out ? out.result : out);
+      t.onerror = () => rej(t.error);
+      t.onabort = () => rej(t.error);
+    });
+  },
+  putRec: (rec) => db.tx("recs", "readwrite", s => s.put(rec)),
+  getRecs: () => db.tx("recs", "readonly", s => s.getAll()),
+  delRec: (id) => db.tx("recs", "readwrite", s => s.delete(id)),
+  addChunk: (recId, seg, blob) => db.tx("chunks", "readwrite", s => s.add({ recId, seg, blob })),
+  getChunks: (recId) => db.tx("chunks", "readonly", s => s.index("recId").getAll(recId)),
+  async delChunks(recId) {
+    const d = await this.open();
+    return new Promise((res, rej) => {
+      const t = d.transaction("chunks", "readwrite");
+      const req = t.objectStore("chunks").index("recId").openKeyCursor(IDBKeyRange.only(recId));
+      req.onsuccess = () => { const c = req.result; if (c) { t.objectStore("chunks").delete(c.primaryKey); c.continue(); } };
+      t.oncomplete = res; t.onerror = () => rej(t.error);
+    });
+  },
+};
+
+// ================= 録音 =================
+let rec = null;              // 現在の録音（IndexedDB に保存するメタ情報）
+let mr = null, stream = null, track = null;
+let audioCtx = null, analyser = null, rafId = 0;
+let wakeLock = null;
+let writeChain = Promise.resolve();
+let userStopping = false, interrupted = false, paused = false;
+// 経過時間（実際に音声を録っていた時間だけ数える）
+let accMs = 0, runStart = 0, running = false;
+const elapsedMs = () => accMs + (running ? Date.now() - runStart : 0);
+const startCount = () => { if (!running) { running = true; runStart = Date.now(); } };
+const stopCount  = () => { if (running) { accMs += Date.now() - runStart; running = false; } };
+
+let kind = "meeting";
+// 録音の種類ごとのまとめ方の説明と、タイトル欄の例
+const KINDS = {
+  meeting:      { label: "会議", icon: "🗣", hint: "決定事項・ToDo（担当・期限）・持ち越し課題を整理します。", ph: "例: 定例会議" },
+  lecture:      { label: "講習会", icon: "📚", hint: "トピック別の内容・重要ポイント・用語集・質疑応答をまとめます。", ph: "例: 表計算ソフト講座 第2回" },
+  conversation: { label: "会話", icon: "💬", hint: "面談・電話・インタビューなど。話題・相手の要望・約束したこと・次にやることを整理します。", ph: "例: 〇〇さんとの面談" },
+  other:        { label: "その他", icon: "📝", hint: "内容に合わせた形でまとめます。下の欄に、まとめ方の希望を書くこともできます。", ph: "例: アイデアメモ" },
+};
+const kindIcon = (k) => (KINDS[k] || KINDS.other).icon;
+function renderKind() {
+  [...$("kindSeg").children].forEach(x => x.classList.toggle("on", x.dataset.kind === kind));
+  $("kindHint").textContent = KINDS[kind].hint;
+  $("title").placeholder = "タイトル（任意）" + KINDS[kind].ph;
+  $("instrField").classList.toggle("hidden", kind !== "other");
+}
+// 「その他」のときだけ、まとめ方の希望を送る
+const currentInstr = () => kind === "other" ? $("instr").value.trim() : "";
+$("kindSeg").onclick = (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  kind = b.dataset.kind;
+  try { localStorage.setItem("kind", kind); } catch {}
+  renderKind();
+};
+try { const k = localStorage.getItem("kind"); if (k && KINDS[k]) kind = k; } catch {}
+renderKind();
+
+// 要約の方法: auto = Claude API で自動 / manual = claude.ai に貼り付け
+let apiAvailable = false;
+let apiKeepDays = 0;   // サーバーが録音ファイルを残す日数（0 = 自動では消さない）
+// 1095 日 → 「3 年」、180 日 → 「180 日」のように読みやすくする
+const keepText = (d) => d % 365 === 0 ? `${d / 365} 年` : `${d} 日`;
+let mode = (() => { try { return localStorage.getItem("summaryMode") || "auto"; } catch { return "auto"; } })();
+// 選んだ方法は保存しておき、API キーがないときだけ一時的に手動にする
+const effectiveMode = () => apiAvailable ? mode : "manual";
+// 自動要約に使うモデル（サーバーから選択肢をもらう）
+let models = [], defaultModel = "", usdJpy = 150;
+// 料金（米ドル）を円で読みやすく: 0.002 → 「0.3 円」、0.03 → 「約 5 円」
+function yen(usd) {
+  const v = (usd || 0) * usdJpy;
+  if (v === 0) return "0 円";
+  if (v < 0.1) return "0.1 円未満";
+  if (v < 1) return `約 ${v.toFixed(1)} 円`;
+  return `約 ${Math.round(v).toLocaleString()} 円`;
+}
+// 記録の料金の表示: 手動なら「無料」、自動なら金額
+function costText(j, long) {
+  const total = Number(j.total_cost_usd || 0);
+  if (j.summary_model === "claude.ai") return total ? `無料（claude.ai）・API ${yen(total)}` : "無料（claude.ai）";
+  if (!total) return "";
+  const last = j.summary_cost && j.summary_cost.usd;
+  if (long && last && total - last > 1e-6) return `この要約 ${yen(last)}（この記録の合計 ${yen(total)}）`;
+  return yen(total);
+}
+let model = (() => { try { return localStorage.getItem("model") || ""; } catch { return ""; } })();
+const modelLabel = (id) => (models.find(m => m.id === id) || {}).label || (id === "claude.ai" ? "claude.ai（手動）" : id || "");
+const currentModel = () => models.some(m => m.id === model) ? model : (defaultModel || (models[0] || {}).id || "");
+function renderModel() {
+  $("modelRow").classList.toggle("hidden", effectiveMode() !== "auto" || !models.length);
+  $("modelSeg").innerHTML = models.map(m =>
+    `<button data-model="${esc(m.id)}" class="${m.id === currentModel() ? "on" : ""}">${esc(m.label.split(" ")[0])}<br><small>${esc(m.label.split(" ").slice(1).join(" "))}</small></button>`).join("");
+  const cur = models.find(m => m.id === currentModel());
+  $("modelHint").textContent = cur ? cur.note : "";
+}
+$("modelSeg").onclick = (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  model = b.dataset.model;
+  try { localStorage.setItem("model", model); } catch {}
+  renderModel();
+};
+function renderMode() {
+  [...$("modeSeg").children].forEach(b => {
+    b.classList.toggle("on", b.dataset.mode === effectiveMode());
+    if (b.dataset.mode === "auto") b.disabled = !apiAvailable;
+  });
+  renderModel();
+  $("modeHint").textContent = !apiAvailable
+    ? "サーバーに API キーが設定されていないため、手動（claude.ai に貼り付け）で要約します。"
+    : effectiveMode() === "auto"
+      ? "録音後、自動で要約します（Claude API の料金がかかります）。"
+      : "録音後に文字起こしまで自動で行い、要約は claude.ai に貼り付けて作ります（無料）。";
+}
+$("modeSeg").onclick = (e) => {
+  const b = e.target.closest("button"); if (!b || b.disabled) return;
+  mode = b.dataset.mode;
+  try { localStorage.setItem("summaryMode", mode); } catch {}
+  renderMode();
+};
+// サーバーにつながるか確かめる（つながれば true）
+async function loadConfig() {
+  let ok = false;
+  try {
+    const r = await fetch(`${API}/config`, { cache: "no-store" });
+    if (r.ok) {
+      const c = await r.json();
+      apiAvailable = !!c.api_available; apiKeepDays = c.audio_keep_days || 0;
+      models = c.models || []; defaultModel = c.default_model || "";
+      usdJpy = c.usd_jpy || 150;
+      ok = true;
+    }
+  } catch {}
+  renderMode();
+  return ok;
+}
+
+function pickMime() {
+  const types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4;codecs=mp4a.40.2", "audio/mp4", "audio/aac"];
+  return types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+}
+
+async function startRecording(resumeRec = null) {
+  if (!window.MediaRecorder || !navigator.mediaDevices?.getUserMedia) {
+    return showBanner("err", "このブラウザは録音に対応していません。Safari（iPhone）か Chrome（Android）で開いてください。");
+  }
+  if (!window.isSecureContext) {
+    return showBanner("err", "マイクを使うには HTTPS で開く必要があります（README の「スマホから使う」を参照）。");
+  }
+  if (resumeRec) {
+    rec = resumeRec;
+  } else {
+    rec = {
+      id: newId(), kind, mode: effectiveMode(), model: currentModel(), title: $("title").value.trim(), notes: $("notes").value.trim(), instructions: currentInstr(),
+      createdAt: new Date().toISOString(), marks: [], segments: [], elapsedMs: 0, state: "recording",
+    };
+  }
+  rec.state = "recording";
+  accMs = rec.elapsedMs || 0; running = false; paused = false; userStopping = false;
+  await db.putRec(rec);
+  const ok = await startSegment();
+  if (!ok) { rec.state = "stopped"; await db.putRec(rec); rec = null; return; }
+  setLiveUI(true);
+  requestWakeLock();
+  renderMarks();
+  window.onbeforeunload = () => "録音中です";
+}
+
+// 1 つの MediaRecorder = 1 セグメント。中断されたら新しいセグメントで続きを録る。
+async function startSegment() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) {
+    showBanner("err", "マイクを使えませんでした。ブラウザの設定でマイクを許可してください。（" + e.name + "）");
+    return false;
+  }
+  track = stream.getAudioTracks()[0];
+  const mime = pickMime();
+  try {
+    mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : {});
+  } catch {
+    mr = new MediaRecorder(stream);
+  }
+  const type = mr.mimeType || mime || "audio/webm";
+  const seg = rec.segments.length;
+  rec.segments.push({ mime: type, ext: type.includes("mp4") || type.includes("aac") ? "m4a" : "webm", startMs: elapsedMs() });
+  await db.putRec(rec);
+
+  mr.ondataavailable = (e) => {
+    if (!e.data || !e.data.size) return;
+    const id = rec.id, blob = e.data;
+    writeChain = writeChain.then(() => db.addChunk(id, seg, blob)).catch(err => showBanner("err", "保存に失敗しました: " + err));
+    persistElapsed();
+  };
+  mr.onerror = (e) => onInterrupted("録音エラー: " + (e.error?.name || ""));
+  track.onended = () => onInterrupted("マイクが切断されました");
+  track.onmute = () => { if (!paused) { stopCount(); setState("音声入力が一時的に止まっています…", false); } };
+  track.onunmute = () => { if (!paused && !interrupted) { startCount(); setState("● 録音中", true); } };
+
+  mr.start(5000); // 5 秒ごとにデータを確定して保存
+  interrupted = false;
+  startCount();
+  setState("● 録音中", true);
+  clearBanner("interrupt");
+  startMeter();
+  return true;
+}
+
+function onInterrupted(reason) {
+  if (!rec || userStopping || interrupted) return;
+  interrupted = true;
+  stopCount();
+  persistElapsed();
+  try { if (mr && mr.state !== "inactive") mr.stop(); } catch {}
+  releaseStream();
+  setState("⚠ 録音が中断されました", false);
+  showBanner("warn",
+    `録音が中断されました（${esc(reason)}）。ここまでの録音は保存されています。` +
+    `<br><button class="btn primary" onclick="resumeAfterInterrupt()">続きを録音する</button>`, "interrupt");
+  if (document.visibilityState === "visible") setTimeout(resumeAfterInterrupt, 400);
+}
+
+let resuming = false;
+async function resumeAfterInterrupt() {
+  if (!rec || !interrupted || userStopping || resuming) return;
+  resuming = true;
+  try {
+    const ok = await startSegment();
+    if (ok) { requestWakeLock(); toast("録音を再開しました"); }
+  } finally { resuming = false; }
+}
+
+function togglePause() {
+  if (!mr || interrupted) return;
+  if (!paused) {
+    mr.pause(); paused = true; stopCount(); persistElapsed();
+    $("btnPause").textContent = "再開"; setState("一時停止中", false);
+  } else {
+    mr.resume(); paused = false; startCount();
+    $("btnPause").textContent = "一時停止"; setState("● 録音中", true);
+  }
+}
+
+function addMark() {
+  if (!rec) return;
+  rec.marks.push({ t: Math.round(elapsedMs() / 100) / 10, note: "" });
+  db.putRec(rec);
+  navigator.vibrate?.(60);
+  const b = $("btnMark"); b.classList.remove("flash"); void b.offsetWidth; b.classList.add("flash");
+  renderMarks();
+}
+
+function renderMarks() {
+  const ms = rec?.marks || [];
+  $("markCard").classList.toggle("hidden", !ms.length);
+  $("markList").innerHTML = ms.map((m, i) =>
+    `<li data-i="${i}"><span class="t">★ ${fmt(m.t)}</span><span class="grow">${esc(m.note) || '<span class="muted">メモを追加</span>'}</span></li>`
+  ).join("");
+}
+$("markList").onclick = (e) => {
+  const li = e.target.closest("li"); if (!li || !rec) return;
+  const m = rec.marks[+li.dataset.i];
+  const note = prompt(`${fmt(m.t)} のメモ`, m.note);
+  if (note !== null) { m.note = note.trim(); db.putRec(rec); renderMarks(); }
+};
+
+async function stopRecording() {
+  if (!rec) return;
+  if (!confirm("録音を終了して、まとめを作成しますか？")) return;
+  userStopping = true;
+  stopCount();
+  if (mr && mr.state !== "inactive") {
+    await new Promise(res => { mr.onstop = res; try { mr.stop(); } catch { res(); } });
+  }
+  await writeChain;
+  releaseStream();
+  wakeLock?.release?.(); wakeLock = null;
+  window.onbeforeunload = null;
+  rec.elapsedMs = elapsedMs();
+  rec.state = "stopped";
+  await db.putRec(rec);
+  const done = rec;
+  rec = null; mr = null; interrupted = false;
+  setLiveUI(false);
+  $("title").value = ""; $("notes").value = ""; $("instr").value = "";
+  clearBanner("interrupt");
+  setState(`録音を保存しました（${fmt(done.elapsedMs / 1000)}）`, false);
+  showView("vList");
+  upload(done);
+}
+
+function releaseStream() {
+  stream?.getTracks().forEach(t => { t.onended = null; t.stop(); });
+  stream = null; track = null;
+  cancelAnimationFrame(rafId); $("level").style.width = "0";
+  audioCtx?.close?.().catch(() => {}); audioCtx = null;
+}
+
+function persistElapsed() { if (rec) { rec.elapsedMs = elapsedMs(); db.putRec(rec); } }
+setInterval(() => {
+  if (rec) { $("timer").textContent = fmt(elapsedMs() / 1000); }
+}, 250);
+setInterval(persistElapsed, 5000);
+
+function startMeter() {
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    analyser = audioCtx.createAnalyser(); analyser.fftSize = 512;
+    audioCtx.createMediaStreamSource(stream).connect(analyser);
+    const buf = new Uint8Array(analyser.fftSize);
+    const loop = () => {
+      analyser.getByteTimeDomainData(buf);
+      let peak = 0; for (const v of buf) peak = Math.max(peak, Math.abs(v - 128));
+      $("level").style.width = Math.min(100, peak / 64 * 100) + "%";
+      rafId = requestAnimationFrame(loop);
+    };
+    loop();
+  } catch {}
+}
+
+async function requestWakeLock() {
+  try {
+    wakeLock = await navigator.wakeLock?.request("screen");
+  } catch {}
+}
+
+window.addEventListener("pagehide", persistElapsed);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") return persistElapsed();
+  if (!rec) return;
+  requestWakeLock();
+  // iPhone ではバックグラウンドでマイクが止まることがある → 戻ったら自動で続きを録る
+  if (!interrupted && (!track || track.readyState === "ended" || mr?.state === "inactive")) onInterrupted("アプリがバックグラウンドに移りました");
+  else if (interrupted) resumeAfterInterrupt();
+});
+
+function setLiveUI(live) {
+  $("idleCtl").classList.toggle("hidden", live);
+  $("liveCtl").classList.toggle("hidden", !live);
+  $("setup").classList.toggle("hidden", live);
+  $("fileCard").classList.toggle("hidden", live);
+  $("btnPause").textContent = "一時停止";
+  if (!live) { $("markCard").classList.add("hidden"); $("timer").textContent = "00:00:00"; }
+}
+function setState(text, live) { $("state").textContent = text; $("state").classList.toggle("live", !!live); }
+
+$("btnStart").onclick = () => startRecording();
+$("btnPause").onclick = togglePause;
+$("btnMark").onclick = addMark;
+$("btnStop").onclick = stopRecording;
+
+// ================= 送信 =================
+const uploading = new Map(); // recId -> progress(0..1)
+
+// 録音をサーバーに送る（進み具合を onProgress(0〜1) で知らせる）
+function postJob(fd, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", `${API}/jobs`);
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
+    x.onload = () => x.status < 300 ? resolve(JSON.parse(x.responseText)) : reject(new Error(`サーバーエラー ${x.status}`));
+    x.onerror = () => reject(new Error("通信できませんでした"));
+    x.ontimeout = () => reject(new Error("タイムアウトしました"));
+    x.send(fd);
+  });
+}
+
+async function upload(r) {
+  if (uploading.has(r.id)) return;
+  uploading.set(r.id, 0); renderPending();
+  try {
+    const chunks = await db.getChunks(r.id);
+    const fd = new FormData();
+    let parts = 0;
+    r.segments.forEach((s, i) => {
+      const blobs = chunks.filter(c => c.seg === i).map(c => c.blob);
+      if (!blobs.length) return;
+      fd.append("audio", new Blob(blobs, { type: s.mime }), `part${i}.${s.ext}`);
+      parts++;
+    });
+    if (!parts) throw new Error("録音データが空です");
+    fd.append("kind", r.kind);
+    fd.append("title", r.title || `録音 ${new Date(r.createdAt).toLocaleString("ja-JP")}`);
+    fd.append("notes", r.notes || "");
+    fd.append("instructions", r.instructions || "");
+    fd.append("marks", JSON.stringify(r.marks || []));
+    fd.append("client_id", r.id);
+    fd.append("summary_mode", r.mode || effectiveMode());
+    fd.append("model", r.model || currentModel());
+
+    const res = await postJob(fd, (p) => { uploading.set(r.id, p); renderPending(); });
+    r.state = "uploaded"; r.jobId = res.id; r.error = "";
+    await db.putRec(r);
+    await db.delChunks(r.id);      // サーバーに届いたのでスマホ内の音声は削除
+    await db.delRec(r.id);
+    toast("送信しました。まとめを作成中です");
+    uploading.delete(r.id);
+    refreshList();
+    openJob(res.id);
+    return;
+  } catch (e) {
+    r.error = e.message;
+    await db.putRec(r);
+  }
+  uploading.delete(r.id);
+  renderPending();
+}
+
+async function retryPending() {
+  if (!navigator.onLine) return;
+  for (const r of await db.getRecs()) if (r.state === "stopped") upload(r);
+}
+window.addEventListener("online", () => { updateNet(); retryPending(); });
+window.addEventListener("offline", updateNet);
+function updateNet() { $("net").textContent = navigator.onLine ? "" : "オフライン"; }
+
+// ================= 録音済みファイルの送信 =================
+let picked = [];
+const mb = (n) => (n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0) + " MB";
+const baseName = (name) => name.replace(/\.[^.]+$/, "");
+$("filePick").onchange = () => {
+  // 「講習_1」「講習_2」…が番号順に並ぶよう、名前の自然順で並べる
+  picked = [...$("filePick").files].sort((a, b) => a.name.localeCompare(b.name, "ja", { numeric: true }));
+  $("filePick").value = "";
+  renderPicked();
+};
+function renderPicked() {
+  $("fileList").innerHTML = picked.map((f, i) =>
+    `<li><span class="grow"><div class="title">${picked.length > 1 ? `${i + 1}. ` : ""}${esc(f.name)}</div>
+      <div class="muted">${mb(f.size)}</div></span>
+      <button class="btn sm danger" data-i="${i}">外す</button></li>`).join("");
+  $("joinRow").classList.toggle("hidden", picked.length < 2);
+  $("fileSend").classList.toggle("hidden", !picked.length);
+  $("fileSend").disabled = false;
+}
+$("fileList").onclick = (e) => {
+  const b = e.target.closest("button[data-i]"); if (!b) return;
+  picked.splice(+b.dataset.i, 1); renderPicked();
+};
+$("fileSend").onclick = async () => {
+  if (!picked.length) return;
+  const join = picked.length > 1 && $("joinFiles").checked;
+  const groups = join ? [picked] : picked.map(f => [f]);
+  const total = groups.reduce((n, g) => n + g.reduce((m, f) => m + f.size, 0), 0) || 1;
+  let sent = 0, lastId = null;
+  $("fileSend").disabled = true;
+  $("fileProg").classList.remove("hidden");
+  try {
+    for (const [gi, g] of groups.entries()) {
+      const fd = new FormData();
+      g.forEach(f => fd.append("audio", f, f.name));
+      const title = $("title").value.trim();
+      fd.append("kind", kind);
+      fd.append("title", title ? (groups.length > 1 ? `${title}（${baseName(g[0].name)}）` : title) : baseName(g[0].name));
+      fd.append("notes", $("notes").value.trim());
+      fd.append("instructions", currentInstr());
+      fd.append("marks", "[]");
+      fd.append("client_id", newId());
+      fd.append("summary_mode", effectiveMode());
+      fd.append("model", currentModel());
+      const size = g.reduce((m, f) => m + f.size, 0);
+      const res = await postJob(fd, (p) => {
+        const all = (sent + size * p) / total;
+        $("fileProgBar").value = all;
+        $("fileProgText").textContent = ` 送信中 ${Math.round(all * 100)}%` + (groups.length > 1 ? `（${gi + 1}/${groups.length}）` : "");
+      });
+      sent += size; lastId = res.id;
+      picked = picked.filter(f => !g.includes(f));   // 送れた分はリストから外す（失敗時の再送で二重にしない）
+    }
+    toast(groups.length > 1 ? `${groups.length} 件送信しました。まとめを作成中です` : "送信しました。まとめを作成中です");
+    renderPicked();
+    $("title").value = ""; $("notes").value = ""; $("instr").value = ""; $("instr").value = "";
+    if (groups.length === 1) openJob(lastId); else showView("vList");
+  } catch (e) {
+    toast(`送信できませんでした（${e.message}）。電波のよい場所で、もう一度「送信してまとめる」を押してください`);
+    renderPicked();
+  } finally {
+    $("fileProg").classList.add("hidden");
+  }
+};
+
+// ================= 一覧 =================
+async function renderPending() {
+  const recs = (await db.getRecs()).filter(r => r.state !== "uploaded" && r.id !== rec?.id);
+  $("pendingCard").classList.toggle("hidden", !recs.length);
+  recs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  $("pendingList").innerHTML = recs.map(r => {
+    const p = uploading.get(r.id);
+    const status = p !== undefined
+      ? `<progress max="1" value="${p}"></progress><span class="muted">送信中 ${Math.round(p * 100)}%</span>`
+      : r.state === "recording"
+        ? `<span class="muted">アプリが終了して中断された録音です</span>`
+        : `<span class="muted" style="color:var(--rec)">${esc(r.error || "未送信")}</span>`;
+    const btns = p !== undefined ? "" : `
+      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+        <button class="btn sm primary" data-act="send" data-id="${r.id}">送信してまとめる</button>
+        ${r.state === "recording" ? `<button class="btn sm" data-act="cont" data-id="${r.id}">続きを録音</button>` : ""}
+        <button class="btn sm danger" data-act="del" data-id="${r.id}">削除</button>
+      </div>`;
+    return `<li><div class="grow">
+      <div class="title">${kindIcon(r.kind)} ${esc(r.title || "（無題）")}</div>
+      <div class="muted">${new Date(r.createdAt).toLocaleString("ja-JP")} ・ ${fmt((r.elapsedMs || 0) / 1000)} ・ ★${r.marks?.length || 0}</div>
+      ${status}${btns}</div></li>`;
+  }).join("");
+}
+
+$("pendingList").onclick = async (e) => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  const r = (await db.getRecs()).find(x => x.id === b.dataset.id); if (!r) return;
+  if (b.dataset.act === "send") { r.state = "stopped"; await db.putRec(r); upload(r); }
+  if (b.dataset.act === "cont") {
+    if (rec) return alert("別の録音が進行中です");
+    showView("vRec"); startRecording(r);
+  }
+  if (b.dataset.act === "del" && confirm("この録音を削除しますか？（元に戻せません）")) {
+    await db.delChunks(r.id); await db.delRec(r.id); renderPending();
+  }
+};
+
+// 抜粋の中の検索語に色を付ける
+function highlight(text, q) {
+  let h = esc(text);
+  for (const t of q.split(/\s+/).filter(Boolean)) {
+    const re = new RegExp(esc(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+    h = h.replace(re, (m) => `<mark>${m}</mark>`);
+  }
+  return h;
+}
+let listSeq = 0;
+async function refreshList() {
+  renderPending();
+  const q = $("q").value.trim();
+  const seq = ++listSeq;
+  try {
+    const jobs = await (await fetch(`${API}/jobs${q ? "?q=" + encodeURIComponent(q) : ""}`)).json();
+    fetch(`${API}/costs`).then(r => r.ok ? r.json() : null).then(c => {
+      if (!c) return;
+      $("costInfo").classList.toggle("hidden", !c.records);
+      $("costInfo").textContent = `💴 API 料金の合計：今月 ${yen(c.usd.this_month)}・先月 ${yen(c.usd.last_month)}・これまで ${yen(c.usd.all)}（手動の要約は無料）`;
+    }).catch(() => {});
+    if (seq !== listSeq) return;   // 入力中に古い結果で上書きしない
+    $("qInfo").classList.toggle("hidden", !q);
+    $("qInfo").textContent = q ? `「${q}」を含む記録：${jobs.length} 件` : "";
+    $("jobList").innerHTML = jobs.length ? jobs.map(j => {
+      const cls = pillClass(j.status);
+      return `<li data-id="${j.id}" style="cursor:pointer"><div class="grow">
+        <div class="title">${kindIcon(j.kind)} ${q ? highlight(j.title || "（無題）", q) : esc(j.title || "（無題）")}</div>
+        <div class="muted">${esc((j.created_at || "").replace("T", " ").slice(0, 16))}${j.duration ? " ・ " + fmt(j.duration) : ""}${costText(j) ? " ・ " + esc(costText(j)) : ""}</div>
+        ${j.snippet ? `<div class="snip">${highlight(j.snippet, q)}</div>` : ""}
+        </div><span class="pill ${cls}">${STATUS[j.status] || j.status}</span></li>`;
+    }).join("") : `<li class="muted">${q ? "見つかりませんでした" : "まだありません"}</li>`;
+  } catch {
+    $("jobList").innerHTML = `<li class="muted">サーバーに接続できません（オフライン？）</li>`;
+  }
+}
+$("jobList").onclick = (e) => { const li = e.target.closest("li[data-id]"); if (li) openJob(li.dataset.id); };
+$("btnReload").onclick = refreshList;
+let qTimer = 0;
+$("q").oninput = () => { clearTimeout(qTimer); qTimer = setTimeout(refreshList, 350); };
+
+// ================= 詳細 =================
+let curJob = null, pollT = 0;
+async function openJob(id) {
+  curJob = id; clearTimeout(pollT);
+  showView("vDetail");
+  $("dSum").innerHTML = `<p class="muted">読み込み中…</p>`; $("dTx").textContent = "";
+  $("dAudio").innerHTML = ""; $("dActions").innerHTML = "";
+  $("dManual").classList.add("hidden"); $("mPaste").value = ""; $("mFallback").classList.add("hidden");
+  $("dEdit").classList.add("hidden");
+  delArmed = null; $("delAsk").textContent = ""; delHaveKey = "";
+  manualPrompt = null;
+  await pollJob();
+}
+async function pollJob() {
+  if (!curJob || $("vDetail").classList.contains("hidden")) return;
+  let j;
+  try { j = await (await fetch(`${API}/jobs/${curJob}`)).json(); } catch { pollT = setTimeout(pollJob, 5000); return; }
+  $("dTitle").textContent = j.title || "（無題）";
+  const k = KINDS[j.kind] || KINDS.other;
+  $("dKind").textContent = `${k.icon} ${k.label}`;
+  curJobData = j;
+  $("dStatus").className = "pill " + pillClass(j.status);
+  $("dStatus").textContent = (STATUS[j.status] || j.status) + (j.status === "transcribing" ? ` ${Math.round((j.progress || 0) * 100)}%` : "");
+  $("dMeta").textContent = `${(j.created_at || "").replace("T", " ").slice(0, 16)}${j.duration ? " ・ " + fmt(j.duration) : ""}`
+    + (j.summary && j.summary_model ? ` ・ 要約: ${modelLabel(j.summary_model)}` : "")
+    + (costText(j, true) ? ` ・ 料金: ${costText(j, true)}` : "");
+  $("dProg").classList.toggle("hidden", FINAL.includes(j.status));
+  $("dProg").value = j.status === "summarizing" ? 0.95 : (j.progress || 0) * 0.9;
+  $("dErr").classList.toggle("hidden", j.status !== "error");
+  $("dErr").textContent = j.status === "error" ? j.message : "";
+
+  const marks = j.marks || [];
+  $("dMarksCard").classList.toggle("hidden", !marks.length);
+  $("dMarks").innerHTML = marks.map(m => `<li><span class="t">★ ${fmt(m.t)}</span><span class="grow">${esc(m.note)}</span></li>`).join("");
+
+  $("dSum").innerHTML = j.summary
+    ? (window.marked && window.DOMPurify ? DOMPurify.sanitize(marked.parse(j.summary)) : `<pre class="tx">${esc(j.summary)}</pre>`)
+    : `<p class="muted">${
+        j.status === "transcribed" ? "まだ要約していません。上の「claude.ai で要約する」の手順で作成してください。"
+        : j.status === "error" ? "要約はまだありません"
+        : "まとめを作成中です。この画面を開いたままにすると自動で更新されます。"}</p>`;
+
+  // 手動要約パネル: 文字起こしができていて、要約処理中でなければ表示
+  const canManual = !!j.transcript && FINAL.includes(j.status);
+  $("dManual").classList.toggle("hidden", !canManual);
+  if (canManual) {
+    $("dManualBox").open = !j.summary;   // 要約済みなら畳んでおく（作り直したいときに開く）
+    if (manualPrompt === null) {
+      // iPhone ではボタンを押した瞬間にコピーしないと失敗するため、先に取得しておく
+      fetch(`${API}/jobs/${j.id}/prompt`).then(r => r.ok ? r.text() : null).then(t => { manualPrompt = t; });
+    }
+  }
+  $("dTx").textContent = j.transcript || (j.transcript_deleted ? "文字起こしは削除済みです。" : "文字起こしはまだありません");
+
+  const parts = j.audio_parts || [];
+  if (!parts.length && j.audio_deleted) {
+    $("dAudio").innerHTML = `<p class="muted" style="margin:8px 0 0">録音ファイルは削除済みです（要約と文字起こしは残っています）。</p>`;
+  }
+  // 削除: 残っているものだけを選択肢に出す。処理中は押せない
+  const busy = !FINAL.includes(j.status);
+  delHave = { audio: parts.length > 0, transcript: !!j.transcript, summary: !!j.summary };
+  const haveKey = JSON.stringify(delHave);
+  if (haveKey !== delHaveKey) {   // 中身が変わったときだけ選択をリセット（選んでいる途中で消さない）
+    delHaveKey = haveKey;
+    $("delPick").querySelectorAll("input").forEach(x => { x.checked = false; });
+  }
+  $("pkAudio").classList.toggle("hidden", !delHave.audio);
+  $("pkTx").classList.toggle("hidden", !delHave.transcript);
+  $("pkSum").classList.toggle("hidden", !delHave.summary);
+  $("delPick").classList.toggle("hidden", busy || !(delHave.audio || delHave.transcript || delHave.summary));
+  $("delAll").disabled = busy;
+  updateDelPick();
+  $("delNote").textContent = busy ? "処理中は削除できません。"
+    : (apiKeepDays > 0 && parts.length ? `録音ファイルは、録音から ${keepText(apiKeepDays)}たつと自動で削除されます（要約と文字起こしは残ります）。` : "");
+  if (!$("dAudio").childElementCount && parts.length) {
+    $("dAudio").innerHTML = parts.map((_, i) =>
+      `${parts.length > 1 ? `<div class="muted">パート ${i + 1}</div>` : ""}<audio controls preload="none" src="${API}/jobs/${j.id}/audio/${i}"></audio>`).join("");
+  }
+  const acts = [];
+  if (j.summary) acts.push(`<button class="btn sm" id="aCopy">要約をコピー</button>`, `<button class="btn sm" id="aShare">共有</button>`);
+  if (j.transcript && FINAL.includes(j.status) && apiAvailable) {
+    const pick = models.some(m => m.id === j.model) ? j.model : currentModel();
+    acts.push(`<span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      <select id="aModel" class="btn sm" aria-label="要約に使うモデル">${models.map(m =>
+        `<option value="${esc(m.id)}"${m.id === pick ? " selected" : ""}>${esc(m.label)}</option>`).join("")}</select>
+      <button class="btn sm" id="aRetry">${j.summary ? "で要約し直す" : "で自動要約"}</button></span>`);
+  }
+  // 失敗したとき、または文字起こしを削除したあと（録音が残っていれば）作り直せる
+  if ((j.status === "error" || (!j.transcript && FINAL.includes(j.status))) && (j.audio_parts || []).length)
+    acts.unshift(`<button class="btn sm primary" id="aRedo">やり直す（文字起こしから）</button>`);
+  $("dActions").innerHTML = acts.join("");
+  $("aRedo") && ($("aRedo").onclick = async () => {
+    const r = await fetch(`${API}/jobs/${j.id}/retry`, { method: "POST" });
+    if (!r.ok) return toast((await r.json()).detail || "やり直せませんでした");
+    toast("やり直しています。終わるまでこの画面で待つか、あとで「記録」から開いてください");
+    pollJob();
+  });
+  $("aCopy") && ($("aCopy").onclick = async () => { await navigator.clipboard.writeText(j.summary); toast("コピーしました"); });
+  $("aShare") && ($("aShare").onclick = async () => {
+    if (navigator.share) { try { await navigator.share({ title: j.title || "要約", text: j.summary }); } catch {} }
+    else { await navigator.clipboard.writeText(j.summary); toast("共有に未対応のためコピーしました"); }
+  });
+  $("aRetry") && ($("aRetry").onclick = async () => {
+    const r = await fetch(`${API}/jobs/${j.id}/resummarize`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: $("aModel").value }),
+    });
+    if (!r.ok) return toast((await r.json()).detail || "失敗しました");
+    pollJob();
+  });
+
+  if (!FINAL.includes(j.status)) pollT = setTimeout(pollJob, 3000);
+}
+
+// ---- 削除（誤操作を防ぐため、2 回押して確定） ----
+let delArmed = null, delTimer = 0;
+function armDelete(kind, label) {
+  if (delArmed !== kind) {
+    delArmed = kind;
+    $("delAsk").textContent = `本当に${label}しますか？ もう一度押すと削除します（元に戻せません）。`;
+    clearTimeout(delTimer);
+    delTimer = setTimeout(() => { delArmed = null; $("delAsk").textContent = ""; }, 6000);
+    return false;
+  }
+  delArmed = null; $("delAsk").textContent = ""; clearTimeout(delTimer);
+  return true;
+}
+// 選んだ組み合わせで、消したあとにできなくなることを案内する
+let delHave = {}, delHaveKey = "";
+const PART_NAMES = { audio: "録音ファイル", transcript: "文字起こし", summary: "要約" };
+const selectedParts = () => [...$("delPick").querySelectorAll("input:checked")].map(x => x.value).filter(v => delHave[v]);
+function updateDelPick() {
+  const sel = selectedParts();
+  $("delSel").disabled = !sel.length || $("delAll").disabled;
+  const left = Object.keys(PART_NAMES).filter(k => delHave[k] && !sel.includes(k));
+  const warn = [];
+  if (sel.length && !left.length) warn.push("すべて選んでいるので、記録ごと削除されます。");
+  else {
+    const txGone = sel.includes("transcript") || !delHave.transcript;
+    const audioGone = sel.includes("audio") || !delHave.audio;
+    if (sel.includes("transcript") && audioGone) warn.push("録音がないため、文字起こしは二度と作れなくなります。");
+    if (sel.includes("transcript") && !audioGone) warn.push("文字起こしは「やり直す」で録音から作り直せます（時間がかかります）。");
+    if (txGone && (sel.includes("summary") || !delHave.summary) && audioGone && sel.length) warn.push("要約も作り直せなくなります。");
+    else if (txGone && audioGone && delHave.summary && !sel.includes("summary") && sel.includes("transcript")) warn.push("今の要約は残りますが、要約の作り直しはできなくなります。");
+    if (sel.includes("audio") && !sel.includes("transcript") && delHave.transcript) warn.push("録音の再生と、文字起こしのやり直しができなくなります。");
+  }
+  $("delWarn").textContent = warn.join(" ");
+}
+$("delPick").onchange = () => { delArmed = null; $("delAsk").textContent = ""; updateDelPick(); };
+$("delSel").onclick = async () => {
+  const sel = selectedParts(); if (!sel.length) return;
+  if (!armDelete("sel:" + sel.join(","), `${sel.map(k => PART_NAMES[k]).join("・")}を削除`)) return;
+  const r = await fetch(`${API}/jobs/${curJob}/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ parts: sel }) });
+  if (!r.ok) return toast((await r.json().catch(() => ({}))).detail || "削除できませんでした");
+  const res = await r.json();
+  if (res.deleted === "all") { toast("何も残らないため、記録ごと削除しました"); curJob = null; return showView("vList"); }
+  if (sel.includes("audio")) $("dAudio").innerHTML = "";
+  toast(`${sel.map(k => PART_NAMES[k]).join("・")}を削除しました`);
+  pollJob();
+};
+$("delAll").onclick = async () => {
+  if (!armDelete("all", "この記録をすべて削除")) return;
+  const r = await fetch(`${API}/jobs/${curJob}/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
+  if (!r.ok) return toast((await r.json().catch(() => ({}))).detail || "削除できませんでした");
+  toast("記録を削除しました");
+  curJob = null;
+  showView("vList");
+};
+
+// ---- 種類・タイトルの変更 ----
+let curJobData = null, editKind = "meeting";
+function renderEditKind() {
+  [...$("eKindSeg").children].forEach(x => x.classList.toggle("on", x.dataset.kind === editKind));
+  $("eInstrField").classList.toggle("hidden", editKind !== "other");
+}
+$("dEditBtn").onclick = () => {
+  const j = curJobData; if (!j) return;
+  editKind = KINDS[j.kind] ? j.kind : "other";
+  $("eTitle").value = j.title || "";
+  $("eInstr").value = j.instructions || "";
+  renderEditKind();
+  $("dEdit").classList.remove("hidden");
+};
+$("eKindSeg").onclick = (e) => { const b = e.target.closest("button"); if (b) { editKind = b.dataset.kind; renderEditKind(); } };
+$("eCancel").onclick = () => $("dEdit").classList.add("hidden");
+$("eSave").onclick = async () => {
+  const j = curJobData; if (!j) return;
+  const kindChanged = editKind !== j.kind || (editKind === "other" && $("eInstr").value.trim() !== (j.instructions || ""));
+  const r = await fetch(`${API}/jobs/${j.id}/meta`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: editKind, title: $("eTitle").value, instructions: editKind === "other" ? $("eInstr").value : "" }),
+  });
+  if (!r.ok) return toast("変更できませんでした");
+  $("dEdit").classList.add("hidden");
+  manualPrompt = null;   // 新しい種類の指示で、claude.ai 用の文章を作り直す
+  if (kindChanged && j.summary) {
+    toast(apiAvailable
+      ? "変更しました。新しい種類で要約を作り直すには「Claude API で要約し直す」か、下の「claude.ai で要約する」を使ってください"
+      : "変更しました。新しい種類で要約を作り直すには、下の「claude.ai で要約する」を使ってください");
+  } else {
+    toast("変更しました");
+  }
+  await pollJob();
+  if (kindChanged && j.summary) $("dManualBox").open = true;
+};
+
+let manualPrompt = null;
+$("mCopy").onclick = async () => {
+  if (!manualPrompt) return toast("準備中です。数秒後にもう一度押してください");
+  try {
+    await navigator.clipboard.writeText(manualPrompt);
+    toast(`コピーしました（${manualPrompt.length.toLocaleString()} 文字）。claude.ai に貼り付けてください`);
+  } catch {
+    // コピーできない環境では、全選択した状態で表示して手動でコピーしてもらう
+    $("mFallback").value = manualPrompt;
+    $("mFallback").classList.remove("hidden");
+    $("mFallback").focus(); $("mFallback").select();
+    toast("自動でコピーできませんでした。表示された文章を長押しして「すべて選択」→「コピー」してください");
+  }
+};
+$("mSave").onclick = async () => {
+  const summary = $("mPaste").value.trim();
+  if (!summary) return toast("Claude の回答を貼り付けてください");
+  const r = await fetch(`${API}/jobs/${curJob}/summary`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ summary }),
+  });
+  if (!r.ok) return toast("保存に失敗しました");
+  $("mPaste").value = "";
+  toast("要約を保存しました");
+  pollJob();
+};
+$("dSeg").onclick = (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  [...$("dSeg").children].forEach(x => x.classList.toggle("on", x === b));
+  $("dSum").classList.toggle("hidden", b.dataset.t !== "sum");
+  $("dTx").classList.toggle("hidden", b.dataset.t !== "tx");
+};
+$("btnBack").onclick = () => showView("vList");
+
+// ================= 画面切り替え・通知 =================
+function showView(v) {
+  for (const id of ["vRec", "vList", "vDetail", "vSet"]) $(id).classList.toggle("hidden", id !== v);
+  document.querySelectorAll("nav.tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v || (v === "vDetail" && b.dataset.v === "vList")));
+  $("hdr").textContent = v === "vRec" ? "録音" : v === "vSet" ? "設定" : "記録";
+  if (v === "vSet") $("srv").value = serverUrl;
+  if (v === "vList") refreshList();
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll("nav.tabs button").forEach(b => b.onclick = () => showView(b.dataset.v));
+
+function showBanner(type, html, key = "") {
+  if (key) clearBanner(key);
+  const d = document.createElement("div");
+  d.className = `banner ${type}`; d.dataset.key = key; d.innerHTML = html;
+  if (!key) { d.onclick = () => d.remove(); setTimeout(() => d.remove(), 10000); }
+  $("banners").prepend(d);
+}
+function clearBanner(key) { $("banners").querySelectorAll(`[data-key="${key}"]`).forEach(x => x.remove()); }
+function toast(msg) {
+  // お知らせは最新の 1 つだけ表示する（たまって画面が下にずれないように）
+  $("banners").querySelectorAll('.banner.info[data-key=""]').forEach(x => x.remove());
+  showBanner("info", esc(msg));
+}
+
+// ================= 設定 =================
+$("btnSettings").onclick = () => showView("vSet");
+$("srvSave").onclick = async () => {
+  const u = normalizeServer($("srv").value);
+  if (!u) return ($("srvStatus").textContent = "アドレスを入れてください。");
+  if (u.startsWith("http://") && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(u) && location.protocol === "https:") {
+    return ($("srvStatus").textContent = "https:// で始まるアドレスにしてください（Tailscale の https://….ts.net など）。");
+  }
+  $("srvStatus").textContent = "接続を確認しています…";
+  const prev = serverUrl;
+  setServer(u);
+  if (await loadConfig()) {
+    $("srv").value = u;
+    $("srvStatus").textContent = "接続できました。保存しました。";
+    toast("まとめサーバーにつながりました");
+    retryPending();
+    setTimeout(() => showView("vRec"), 800);
+  } else {
+    setServer(prev);
+    $("srvStatus").textContent = "つながりませんでした。アドレス、PC のまとめサーバー、スマホの Tailscale を確認してください。";
+  }
+};
+$("srvClear").onclick = async () => {
+  setServer("");
+  $("srv").value = "";
+  $("srvStatus").textContent = (await loadConfig())
+    ? "この画面を配っているサーバーを使います。"
+    : "この画面からはサーバーが見つかりません（GitHub Pages から開いている場合は、アドレスの入力が必要です）。";
+};
+
+// ================= 起動時 =================
+(async () => {
+  updateNet();
+  renderMode();
+  loadConfig().then(ok => {
+    if (ok || !navigator.onLine) return;
+    // サーバーが見つからない（GitHub Pages から初めて開いた、など）→ 設定画面へ
+    showView("vSet");
+    $("srvStatus").textContent = serverUrl
+      ? `保存されているサーバー（${serverUrl}）につながりません。PC とスマホの Tailscale がオンか確認してください。`
+      : "最初に、まとめサーバーのアドレスを設定してください。";
+  });
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  navigator.storage?.persist?.(); // 端末が容量不足でもデータを消されにくくする
+  const recs = await db.getRecs();
+  const orphan = recs.filter(r => r.state === "recording");
+  if (orphan.length) {
+    showBanner("warn", `前回の録音が途中で終了していました（${orphan.length} 件）。録音は保存されています。「記録」タブから送信するか、続きを録音できます。`, "orphan");
+  }
+  retryPending();
+  renderPending();
+})();
+</script>
+</body>
+</html>
